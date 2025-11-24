@@ -1,0 +1,172 @@
+
+@startuml
+class Usuario {
+  +id: UUID
+  +nombre: string
+  +email: string
+  +passwordHash: string
+  +rol: enum {CANDIDATO, EMPRESA}
+  +fechaRegistro: Date
+}
+
+class PerfilCandidato {
+  +id: UUID
+  +usuarioId: UUID
+  +experiencia: string
+  +habilidades: string[]
+  +cvUrl: string
+}
+
+class PerfilEmpresa {
+  +id: UUID
+  +usuarioId: UUID
+  +nombreEmpresa: string
+  +descripcion: string
+  +logoUrl: string
+}
+
+class OfertaEmpleo {
+  +id: UUID
+  +empresaId: UUID
+  +titulo: string
+  +descripcion: string
+  +ubicacion: string
+  +salario: number
+  +fechaPublicacion: Date
+}
+
+class Aplicacion {
+  +id: UUID
+  +candidatoId: UUID
+  +ofertaId: UUID
+  +estado: enum {PENDIENTE, ACEPTADA, RECHAZADA}
+  +fechaAplicacion: Date
+}
+
+Usuario "1" -- "1" PerfilCandidato : tiene >
+Usuario "1" -- "1" PerfilEmpresa : tiene >
+PerfilEmpresa "1" -- "*" OfertaEmpleo : publica >
+PerfilCandidato "1" -- "*" Aplicacion : aplica >
+OfertaEmpleo "1" -- "*" Aplicacion : recibe >
+@enduml
+
+
+@startuml
+title Arquitectura Bolsa de Empleo
+
+node "Flutter App" {
+  component "Pantallas" {
+    [Login]
+    [Registro]
+    [Listado Ofertas]
+    [Detalle Oferta]
+    [Perfil]
+    [Aplicación]
+  }
+}
+
+node "Backend NestJS" {
+  component "AuthModule"
+  component "UsuariosModule"
+  component "OfertasModule"
+  component "AplicacionesModule"
+}
+
+node "Supabase" {
+  database "PostgreSQL"
+  component "Auth Service"
+  component "Storage"
+}
+
+Flutter App --> Backend NestJS : REST API / WebSocket
+Backend NestJS --> Supabase : SQL / RPC / Auth
+@enduml
+
+
+@startuml
+title Arquitectura Detallada Bolsa de Empleo
+
+actor Candidato
+actor Empresa
+
+node "Flutter App" {
+  component "UI" {
+    [Login]
+    [Registro]
+    [Listado Ofertas]
+    [Detalle Oferta]
+    [Perfil]
+    [Aplicación]
+  }
+  component "Gestión Estado" as Estado
+}
+
+node "Backend NestJS" {
+  component "AuthModule" as Auth
+  component "UsuariosModule" as Usuarios
+  component "OfertasModule" as Ofertas
+  component "AplicacionesModule" as Aplicaciones
+  component "NotificacionesService" as Notificaciones
+}
+
+node "Supabase" {
+  database "PostgreSQL"
+  component "Auth Service"
+  component "Storage (CV, logos)"
+}
+
+node "Servicios Externos" {
+  component "Push Notifications"
+}
+
+Candidato --> [Login]
+Empresa --> [Login]
+
+[Login] --> Auth : POST /auth/login
+Auth --> "Auth Service" : Validación credenciales
+Auth --> Flutter App : JWT Token
+
+Flutter App --> Backend NestJS : REST API (con JWT)
+Backend NestJS --> Supabase : SQL / RPC / Auth
+Aplicaciones --> Storage : Subida CV
+Ofertas --> Storage : Logos empresa
+
+Backend NestJS --> Push Notifications : Avisos de nuevas ofertas
+@enduml
+
+
+@startuml
+title Flujo de Login
+
+actor Usuario
+participant "Flutter App" as App
+participant "Backend NestJS" as Backend
+participant "Supabase Auth" as Supabase
+
+Usuario -> App : Ingresa email y password
+App -> Backend : POST /auth/login
+Backend -> Supabase : Verifica credenciales
+Supabase --> Backend : OK (usuario válido)
+Backend -> Backend : Genera JWT con rol (CANDIDATO/EMPRESA)
+Backend --> App : Respuesta {token JWT, datos usuario}
+App -> Usuario : Acceso concedido
+@enduml
+
+
+@startuml
+title Flujo de Aplicación a Oferta
+
+actor Candidato
+participant "Flutter App" as App
+participant "Backend NestJS" as Backend
+participant "Supabase DB" as DB
+participant "Storage" as Storage
+
+Candidato -> App : Selecciona oferta y adjunta CV
+App -> Backend : POST /aplicaciones (JWT incluido)
+Backend -> DB : Inserta registro de aplicación
+Backend -> Storage : Sube CV (si aplica)
+DB --> Backend : Confirmación
+Backend --> App : Respuesta {estado: PENDIENTE}
+App -> Candidato : Aplicación enviada
+@enduml
